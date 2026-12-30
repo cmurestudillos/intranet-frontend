@@ -82,16 +82,30 @@ export default new Vuex.Store({
     setUsuario({ commit }, user) {
       commit('nuevoUsuario', user)
     },
-    // El servidor invalida el token; si no responde, se cierra igualmente en este navegador
+    // La sesión se cierra al momento en este navegador y después se invalida en el servidor
     async cerrarSesion({ commit }) {
-      try {
-        await api.post('/auth/logout', null, { timeout: 5000 })
-      } catch (error) {
-        console.error('Error al cerrar sesión en el servidor:', error.message)
-      }
+      const token = localStorage.getItem('token')
       localStorage.removeItem('token')
       commit('vaciar')
       router.push({ name: 'ingreso' }).catch(() => {})
+      if (!token) return
+      try {
+        // fetch y no api: keepalive completa el envío aunque se cierre la pestaña
+        const res = await fetch(`${api.defaults.baseURL}/auth/logout`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}` },
+          keepalive: true,
+        })
+        // 401: el token ya no valía
+        if (!res.ok && res.status !== 401) throw new Error(`HTTP ${res.status}`)
+      } catch (error) {
+        console.error('Error al cerrar sesión en el servidor:', error.message)
+        Swal.fire({
+          icon: 'warning',
+          titleText: 'Sesión cerrada solo en este navegador',
+          text: 'El servidor no respondió. Si la tenías abierta en otros dispositivos, entra y vuelve a cerrarla.',
+        })
+      }
     },
 
     // ── Tareas ────────────────────────────────────────────────────────────── //
