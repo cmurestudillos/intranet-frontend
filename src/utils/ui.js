@@ -8,10 +8,18 @@ export const toast = Swal.mixin({
   timerProgressBar: true,
 })
 
+// Para los textos que SweetAlert2 solo admite como HTML (p. ej. inputOptions)
+export function escaparHtml(texto) {
+  const el = document.createElement('div')
+  el.textContent = texto
+  return el.innerHTML
+}
+
 // Diálogo de confirmación para acciones destructivas. Devuelve true si se confirma.
 export async function confirmar(title, text = 'Esta acción no se puede deshacer.') {
   const result = await Swal.fire({
-    title,
+    // titleText y no title: SweetAlert2 inserta title como HTML
+    titleText: title,
     text,
     icon: 'warning',
     showCancelButton: true,

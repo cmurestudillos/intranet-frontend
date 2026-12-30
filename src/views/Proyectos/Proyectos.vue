@@ -7,9 +7,20 @@
           <i class="fas fa-gem mr-1"></i>
           Vault de Obsidian · solo lectura
           <span v-if="ultimaSync"> · último cambio {{ ultimaSync | moment('from') }}</span>
+          <span v-if="carpetaVault">
+            · carpeta «{{ carpetaVault }}»
+            <button
+              type="button"
+              class="btn btn-ghost btn-sm"
+              :disabled="sincronizando"
+              @click="sincronizar({ cambiar: true })"
+            >
+              Cambiar carpeta
+            </button>
+          </span>
         </p>
       </div>
-      <button class="btn btn-secondary" :disabled="sincronizando || !sync" @click="sincronizar">
+      <button class="btn btn-secondary" :disabled="sincronizando || !sync" @click="sincronizar()">
         <i class="fas fa-rotate" :class="{ 'fa-spin': sincronizando }"></i>
         {{ sincronizando ? 'Sincronizando…' : 'Sincronizar' }}
       </button>
@@ -158,7 +169,7 @@ import api from '@/api'
 import Loading from '@/components/Loading.vue'
 import Mensaje from '@/components/Mensaje.vue'
 import { toast, errorMsg } from '@/utils/ui'
-import { leerVault } from '@/utils/vault'
+import { leerVault, nombreVault } from '@/utils/vault'
 
 const ESTADOS = [
   { value: 'activo', text: 'Activo' },
@@ -183,6 +194,8 @@ export default {
       area: '',
       sync: null,
       sincronizando: false,
+      // Carpeta que lee el navegador cuando el servidor no puede
+      carpetaVault: '',
       orden: 'actualizacion',
       ordenes: [
         { value: 'actualizacion', text: 'Actualización reciente' },
@@ -271,12 +284,12 @@ export default {
       }
     },
     // Si el servidor no puede leer el vault (Vercel), las notas las lee y envía el navegador
-    async sincronizar() {
+    async sincronizar({ cambiar = false } = {}) {
       this.sincronizando = true
       try {
         let body
         if (!this.sync.servidor) {
-          const files = await leerVault()
+          const files = await leerVault({ cambiar })
           if (!files) return
           body = JSON.stringify({ files })
           if (new Blob([body]).size > this.sync.maxMB * 1024 * 1024) {
@@ -285,6 +298,8 @@ export default {
         }
         const { data } = await api.post('/notes/sync', body, {
           headers: { 'Content-Type': 'application/json' },
+          // Incluye subir el vault entero: los 30 s por defecto no bastan con una red lenta
+          timeout: 5 * 60 * 1000,
         })
         const { creadas, modificadas, eliminadas } = data.stats
         await Promise.all([
@@ -303,12 +318,17 @@ export default {
         toast.fire({ icon: 'error', title: errorMsg(error, fallback), timer: 6000 })
       } finally {
         this.sincronizando = false
+        this.cargarCarpetaVault()
       }
+    },
+    async cargarCarpetaVault() {
+      this.carpetaVault = this.sync.servidor ? '' : await nombreVault()
     },
     async cargarSync() {
       try {
         const { data } = await api.get('/notes/sync')
         this.sync = data
+        await this.cargarCarpetaVault()
       } catch (error) {
         console.error('Error al consultar la sincronización:', error.message)
       }

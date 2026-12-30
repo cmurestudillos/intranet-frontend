@@ -4,6 +4,8 @@ const DB = 'intranet'
 const STORE = 'ajustes'
 const CLAVE = 'vault'
 
+// Recordar la carpeta es opcional: si IndexedDB falla (sin espacio, bloqueado…) se
+// resuelve sin valor y solo habrá que elegirla otra vez.
 function conStore(modo, accion) {
   return new Promise((resolve, reject) => {
     const abrir = indexedDB.open(DB, 1)
@@ -12,17 +14,34 @@ function conStore(modo, accion) {
     abrir.onsuccess = () => {
       const db = abrir.result
       const tx = db.transaction(STORE, modo)
-      const peticion = accion(tx.objectStore(STORE))
+      let peticion
       tx.oncomplete = () => {
         db.close()
         resolve(peticion.result)
       }
-      tx.onerror = () => {
+      // Todo error acaba en abort; sin espacio en disco solo se emite abort
+      tx.onabort = () => {
         db.close()
         reject(tx.error)
       }
+      try {
+        peticion = accion(tx.objectStore(STORE))
+      } catch (error) {
+        reject(error)
+        tx.abort()
+      }
     }
+  }).catch((error) => {
+    console.warn('No se pudo usar la carpeta recordada:', error)
   })
+}
+
+const carpetaGuardada = () => conStore('readonly', (s) => s.get(CLAVE))
+
+// Nombre de la carpeta recordada, o '' si no hay ninguna
+export async function nombreVault() {
+  const carpeta = await carpetaGuardada()
+  return carpeta ? carpeta.name : ''
 }
 
 const olvidarCarpeta = () => conStore('readwrite', (s) => s.delete(CLAVE))
@@ -49,11 +68,12 @@ async function leerCarpeta(carpeta, prefijo = '') {
 
 // Devuelve todas las notas del vault, o null si el usuario cancela la selección.
 // Debe llamarse desde un clic: el navegador lo exige para pedir permisos.
-export async function leerVault() {
+// Con `cambiar` se elige otra carpeta aunque ya haya una recordada.
+export async function leerVault({ cambiar = false } = {}) {
   if (!window.showDirectoryPicker) {
     throw new Error('Este navegador no puede leer carpetas. Usa Chrome o Edge en un ordenador.')
   }
-  let carpeta = await conStore('readonly', (s) => s.get(CLAVE))
+  let carpeta = cambiar ? null : await carpetaGuardada()
   if (!carpeta) {
     try {
       carpeta = await window.showDirectoryPicker({ id: 'vault', mode: 'read' })

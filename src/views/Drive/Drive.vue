@@ -1,10 +1,10 @@
 <template>
   <div>
     <PageHeader title="Documentos" subtitle="Archivos privados: solo tú puedes verlos.">
-      <button class="btn btn-secondary" @click="crearCarpeta">
+      <button class="btn btn-secondary" :disabled="!listo" @click="crearCarpeta">
         <i class="fas fa-folder-plus"></i> Nueva carpeta
       </button>
-      <button class="btn btn-primary" @click="$refs.input.click()">
+      <button class="btn btn-primary" :disabled="!listo" @click="$refs.input.click()">
         <i class="fas fa-upload"></i> Subir archivos
       </button>
     </PageHeader>
@@ -23,7 +23,9 @@
       <i class="fas fa-cloud-arrow-up"></i>
       <p>
         Arrastra archivos aquí o
-        <button type="button" class="link-btn" @click="$refs.input.click()">selecciónalos</button>
+        <button type="button" class="link-btn" :disabled="!listo" @click="$refs.input.click()">
+          selecciónalos
+        </button>
       </p>
       <span class="form-hint">
         Imágenes, PDF, Word, Excel, TXT, CSV, Markdown o JSON · máx. {{ limites.documentoMB }} MB
@@ -91,7 +93,13 @@
       </template>
 
       <Loading :carga="cargando" mensaje="Cargando archivos…" />
-      <template v-if="!cargando">
+      <EmptyState
+        v-if="!cargando && !listo"
+        icon="fas fa-triangle-exclamation"
+        title="No se pudieron cargar los archivos"
+        text="Recarga la página para volver a intentarlo."
+      />
+      <template v-if="listo">
         <EmptyState
           v-if="!filtrados.length && !subcarpetas.length"
           icon="far fa-folder-open"
@@ -123,7 +131,9 @@
                 <td>
                   <div class="archivo">
                     <i class="fas fa-folder tipo-icono"></i>
-                    <router-link :to="enlace(c.id)" class="truncate">{{ c.nombre }}</router-link>
+                    <router-link :to="enlace(c.id)" class="truncate" @click.native="texto = ''">{{
+                      c.nombre
+                    }}</router-link>
                   </div>
                 </td>
                 <td class="muted">Carpeta</td>
@@ -222,7 +232,7 @@ import PageHeader from '@/components/ui/PageHeader.vue'
 import AppPanel from '@/components/ui/AppPanel.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import Loading from '@/components/Loading.vue'
-import { toast, confirmar, errorMsg } from '@/utils/ui'
+import { toast, confirmar, errorMsg, escaparHtml } from '@/utils/ui'
 
 // Debe coincidir con la lista del backend (routes/documents.js)
 const TIPOS = {
@@ -258,6 +268,8 @@ export default {
     return {
       ACCEPT: Object.keys(TIPOS).join(',') + ',.md,.csv,.json,.txt,.docx,.xlsx',
       cargando: true,
+      // Listado cargado: antes no se conoce la carpeta abierta y no se puede subir nada
+      listo: false,
       arrastrando: false,
       subiendo: false,
       cola: [],
@@ -314,6 +326,12 @@ export default {
         if (this.filtro === 'documentos') return !this.esImagen(d.tipo)
         return true
       })
+    },
+  },
+  watch: {
+    // La búsqueda recorre todas las carpetas: se quita al abrir una
+    '$route.query.carpeta'() {
+      this.texto = ''
     },
   },
   methods: {
@@ -392,6 +410,7 @@ export default {
       const destinos = [null, ...this.carpetas.map((c) => c.id)]
         .map((id) => [id || '', this.ubicacion(id)])
         .sort((a, b) => a[1].localeCompare(b[1], 'es', { numeric: true }))
+        .map(([id, lugar]) => [id, escaparHtml(lugar)])
       const { isConfirmed, value } = await Swal.fire({
         title: 'Mover archivo',
         input: 'select',
@@ -455,6 +474,10 @@ export default {
     },
     // Valida en el cliente y sube en cuanto se añaden
     encolar(files) {
+      if (!this.listo) {
+        toast.fire({ icon: 'info', title: 'Espera a que cargue el listado' })
+        return
+      }
       const maxBytes = this.limites.documentoMB * 1024 * 1024
       for (const file of files) {
         const tipo = this.tipoDe(file)
@@ -516,7 +539,7 @@ export default {
       Swal.fire({
         imageUrl: this.url(doc),
         imageAlt: doc.nombre,
-        title: doc.nombre,
+        titleText: doc.nombre,
         width: 720,
         showCloseButton: true,
         showConfirmButton: false,
@@ -538,7 +561,7 @@ export default {
   },
   async created() {
     this.$store.dispatch('getLimites')
-    await this.$store.dispatch('getDocumentos')
+    this.listo = await this.$store.dispatch('getDocumentos')
     this.cargando = false
   },
 }

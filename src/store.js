@@ -6,26 +6,32 @@ import Swal from 'sweetalert2'
 
 Vue.use(Vuex)
 
+const estadoInicial = () => ({
+  usuario: '',
+  carga: false,
+  tareasPendientes: [],
+  tareasCompletadas: [],
+  tarea: { nombre: '', horas: 0, prioridad: '', id: '', uid: '' },
+  documentos: [],
+  carpetas: [],
+  graficoPendientes: [],
+  graficoCompletadas: [],
+  // Proyectos del vault de Obsidian (solo admin)
+  proyectos: [],
+  proyectoFiltro: '',
+  // Última actividad recibida del vault; las vistas la observan para refrescar
+  ultimaActividadNotas: null,
+  // Límites de subida del backend (MB); valores por defecto hasta consultarlos
+  limites: { avatarMB: 4, documentoMB: 4, cargados: false },
+})
+
 export default new Vuex.Store({
-  state: {
-    usuario: '',
-    carga: false,
-    tareasPendientes: [],
-    tareasCompletadas: [],
-    tarea: { nombre: '', horas: 0, prioridad: '', id: '', uid: '' },
-    documentos: [],
-    carpetas: [],
-    graficoPendientes: [],
-    graficoCompletadas: [],
-    // Proyectos del vault de Obsidian (solo admin)
-    proyectos: [],
-    proyectoFiltro: '',
-    // Última actividad recibida del vault; las vistas la observan para refrescar
-    ultimaActividadNotas: null,
-    // Límites de subida del backend (MB); valores por defecto hasta consultarlos
-    limites: { avatarMB: 4, documentoMB: 4, cargados: false },
-  },
+  state: estadoInicial(),
   mutations: {
+    // Borra todo lo del usuario: otro puede entrar en la misma pestaña
+    vaciar(state) {
+      Object.assign(state, estadoInicial())
+    },
     nuevoUsuario(state, payload) {
       state.usuario = payload ?? ''
     },
@@ -78,7 +84,7 @@ export default new Vuex.Store({
     },
     cerrarSesion({ commit }) {
       localStorage.removeItem('token')
-      commit('nuevoUsuario', null)
+      commit('vaciar')
       router.push({ name: 'ingreso' }).catch(() => {})
     },
 
@@ -244,13 +250,16 @@ export default new Vuex.Store({
     },
 
     // ── Documentos ────────────────────────────────────────────────────────── //
+    // Devuelve si se pudo cargar
     async getDocumentos({ commit }) {
       commit('cargarFirebase', true)
       try {
         const { data } = await api.get('/documents')
         commit('setDocumentos', data)
+        return true
       } catch (error) {
         console.error('Error al obtener documentos:', error.message)
+        return false
       } finally {
         commit('cargarFirebase', false)
       }

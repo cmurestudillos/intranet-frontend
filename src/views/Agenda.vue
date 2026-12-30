@@ -76,6 +76,7 @@
                   <button
                     class="btn btn-ghost btn-icon"
                     title="Editar"
+                    :disabled="guardando"
                     aria-label="Editar"
                     @click="editar(c)"
                   >
@@ -98,58 +99,60 @@
 
       <AppPanel :title="editando ? 'Editar contacto' : 'Nuevo contacto'">
         <form novalidate @submit.prevent="guardar">
-          <div class="form-group">
-            <label for="a-nombre">Nombre</label>
-            <input
-              id="a-nombre"
-              ref="nombre"
-              v-model.trim="form.nombre"
-              class="form-control"
-              maxlength="100"
-              required
-            />
-          </div>
-          <div class="form-group">
-            <label for="a-telefono">Teléfono</label>
-            <input
-              id="a-telefono"
-              v-model.trim="form.telefono"
-              type="tel"
-              class="form-control"
-              required
-            />
-            <span class="form-hint">Solo números, de 6 a 15 dígitos.</span>
-          </div>
-          <div class="form-group">
-            <label for="a-email">Email (opcional)</label>
-            <input id="a-email" v-model.trim="form.email" type="email" class="form-control" />
-          </div>
-          <div class="form-group">
-            <label for="a-notas">Notas (opcional)</label>
-            <textarea
-              id="a-notas"
-              v-model="form.notas"
-              class="form-control"
-              rows="4"
-              maxlength="500"
-            ></textarea>
-          </div>
-          <div class="form-group">
-            <label class="casilla">
-              <input v-model="form.favorito" type="checkbox" />
-              Favorito
-            </label>
-          </div>
-          <p v-if="errorForm" class="form-error">{{ errorForm }}</p>
-          <div class="botones">
-            <button v-if="editando" type="button" class="btn btn-secondary" @click="cancelar">
-              Cancelar
-            </button>
-            <button type="submit" class="btn btn-primary" :disabled="!formValido || guardando">
-              <i class="fas" :class="editando ? 'fa-floppy-disk' : 'fa-plus'"></i>
-              {{ guardando ? 'Guardando…' : editando ? 'Guardar cambios' : 'Crear contacto' }}
-            </button>
-          </div>
+          <fieldset :disabled="guardando">
+            <div class="form-group">
+              <label for="a-nombre">Nombre</label>
+              <input
+                id="a-nombre"
+                ref="nombre"
+                v-model.trim="form.nombre"
+                class="form-control"
+                maxlength="100"
+                required
+              />
+            </div>
+            <div class="form-group">
+              <label for="a-telefono">Teléfono</label>
+              <input
+                id="a-telefono"
+                v-model.trim="form.telefono"
+                type="tel"
+                class="form-control"
+                required
+              />
+              <span class="form-hint">Solo números, de 6 a 15 dígitos.</span>
+            </div>
+            <div class="form-group">
+              <label for="a-email">Email (opcional)</label>
+              <input id="a-email" v-model.trim="form.email" type="email" class="form-control" />
+            </div>
+            <div class="form-group">
+              <label for="a-notas">Notas (opcional)</label>
+              <textarea
+                id="a-notas"
+                v-model="form.notas"
+                class="form-control"
+                rows="4"
+                maxlength="500"
+              ></textarea>
+            </div>
+            <div class="form-group">
+              <label class="casilla">
+                <input v-model="form.favorito" type="checkbox" />
+                Favorito
+              </label>
+            </div>
+            <p v-if="errorForm" class="form-error">{{ errorForm }}</p>
+            <div class="botones">
+              <button v-if="editando" type="button" class="btn btn-secondary" @click="cancelar">
+                Cancelar
+              </button>
+              <button type="submit" class="btn btn-primary" :disabled="!formValido || guardando">
+                <i class="fas" :class="editando ? 'fa-floppy-disk' : 'fa-plus'"></i>
+                {{ guardando ? 'Guardando…' : editando ? 'Guardar cambios' : 'Crear contacto' }}
+              </button>
+            </div>
+          </fieldset>
         </form>
       </AppPanel>
     </div>
