@@ -87,8 +87,11 @@
           <p v-if="$v.password.$dirty && !$v.password.required" class="form-error">
             La contraseña es obligatoria
           </p>
-          <p v-else-if="$v.password.$dirty && !$v.password.minLength" class="form-error">
-            Mínimo 6 caracteres
+          <p
+            v-else-if="registro && $v.password.$dirty && !$v.password.minLength"
+            class="form-error"
+          >
+            Mínimo 10 caracteres
           </p>
         </div>
 
@@ -112,7 +115,7 @@
           {{ textoBoton }}
         </button>
 
-        <p class="auth-switch">
+        <p v-if="registroAbierto" class="auth-switch">
           {{ registro ? '¿Ya tienes cuenta?' : '¿No tienes cuenta?' }}
           <button type="button" class="link-btn" @click="switchMode(!registro)">
             {{ registro ? 'Inicia sesión' : 'Regístrate' }}
@@ -137,6 +140,8 @@ export default {
       email: '',
       password: '',
       confirmar: '',
+      // El servidor indica si admite cuentas nuevas
+      registroAbierto: false,
       showPass: false,
       loading: false,
       errorMsg: null,
@@ -145,13 +150,14 @@ export default {
   validations() {
     const base = {
       email: { required, email },
-      password: { required, minLength: minLength(6) },
+      password: { required },
       // En login, nombre y confirmar no se validan
       nombre: {},
       confirmar: {},
     }
     if (this.registro) {
       base.nombre = { required, minLength: minLength(2) }
+      base.password = { required, minLength: minLength(10) }
       base.confirmar = { sameAsPassword: sameAs('password') }
     }
     return base
@@ -161,6 +167,14 @@ export default {
       if (this.loading) return this.registro ? 'Creando cuenta…' : 'Entrando…'
       return this.registro ? 'Crear cuenta' : 'Entrar'
     },
+  },
+  async created() {
+    try {
+      const { data } = await api.get('/health')
+      this.registroAbierto = !!data.registro
+    } catch (error) {
+      console.error('Error al consultar el registro:', error.message)
+    }
   },
   methods: {
     switchMode(modo) {

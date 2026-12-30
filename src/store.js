@@ -82,7 +82,13 @@ export default new Vuex.Store({
     setUsuario({ commit }, user) {
       commit('nuevoUsuario', user)
     },
-    cerrarSesion({ commit }) {
+    // El servidor invalida el token; si no responde, se cierra igualmente en este navegador
+    async cerrarSesion({ commit }) {
+      try {
+        await api.post('/auth/logout', null, { timeout: 5000 })
+      } catch (error) {
+        console.error('Error al cerrar sesión en el servidor:', error.message)
+      }
       localStorage.removeItem('token')
       commit('vaciar')
       router.push({ name: 'ingreso' }).catch(() => {})
