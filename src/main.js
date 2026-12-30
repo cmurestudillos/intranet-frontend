@@ -31,6 +31,12 @@ Vue.component('apexchart', VueApexCharts)
 
 Vue.config.productionTip = false
 
+// Sesión caducada: aquí y no en api/index.js, que el store ya importa
+api.interceptors.response.use(undefined, (error) => {
+  if (error.response?.status === 401) store.commit('vaciar')
+  return Promise.reject(error)
+})
+
 async function initApp() {
   const token = localStorage.getItem('token')
   if (token) {

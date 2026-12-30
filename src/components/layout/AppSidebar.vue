@@ -54,6 +54,11 @@ export default {
         },
       ]
       if (this.usuario && this.usuario.isAdmin) {
+        secciones[0].items.push({
+          title: 'Agenda',
+          icon: 'fas fa-address-book',
+          to: { name: 'agenda' },
+        })
         secciones.push({
           titulo: 'Trabajo',
           items: [

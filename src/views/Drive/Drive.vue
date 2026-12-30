@@ -1,7 +1,10 @@
 <template>
   <div>
     <PageHeader title="Documentos" subtitle="Archivos privados: solo tú puedes verlos.">
-      <button class="btn btn-primary" @click="$refs.input.click()">
+      <button class="btn btn-secondary" :disabled="!listo" @click="crearCarpeta">
+        <i class="fas fa-folder-plus"></i> Nueva carpeta
+      </button>
+      <button class="btn btn-primary" :disabled="!listo" @click="$refs.input.click()">
         <i class="fas fa-upload"></i> Subir archivos
       </button>
     </PageHeader>
@@ -20,11 +23,14 @@
       <i class="fas fa-cloud-arrow-up"></i>
       <p>
         Arrastra archivos aquí o
-        <button type="button" class="link-btn" @click="$refs.input.click()">selecciónalos</button>
+        <button type="button" class="link-btn" :disabled="!listo" @click="$refs.input.click()">
+          selecciónalos
+        </button>
       </p>
       <span class="form-hint">
         Imágenes, PDF, Word, Excel, TXT, CSV, Markdown o JSON · máx. {{ limites.documentoMB }} MB
         por archivo
+        <template v-if="actual">· se guardan en «{{ actual.nombre }}»</template>
       </span>
     </section>
 
@@ -51,8 +57,18 @@
       </ul>
     </AppPanel>
 
+    <!-- Ruta de la carpeta abierta -->
+    <nav v-if="actual" class="ruta" aria-label="Ruta de carpetas">
+      <router-link :to="enlace(null)">Mis archivos</router-link>
+      <template v-for="c in ruta">
+        <i :key="c.id + '-sep'" class="fas fa-chevron-right" aria-hidden="true"></i>
+        <span v-if="c.id === actual.id" :key="c.id" aria-current="page">{{ c.nombre }}</span>
+        <router-link v-else :key="c.id" :to="enlace(c.id)">{{ c.nombre }}</router-link>
+      </template>
+    </nav>
+
     <!-- Archivos -->
-    <AppPanel title="Mis archivos" :count="documentos.length" flush>
+    <AppPanel :title="actual ? actual.nombre : 'Mis archivos'" :count="filtrados.length" flush>
       <template #actions>
         <div class="segmented">
           <button
@@ -77,13 +93,25 @@
       </template>
 
       <Loading :carga="cargando" mensaje="Cargando archivos…" />
-      <template v-if="!cargando">
+      <EmptyState
+        v-if="!cargando && !listo"
+        icon="fas fa-triangle-exclamation"
+        title="No se pudieron cargar los archivos"
+        text="Recarga la página para volver a intentarlo."
+      />
+      <template v-if="listo">
         <EmptyState
-          v-if="!filtrados.length"
+          v-if="!filtrados.length && !subcarpetas.length"
           icon="far fa-folder-open"
-          :title="documentos.length ? 'Ningún archivo coincide' : 'Todavía no has subido archivos'"
+          :title="
+            filtrando
+              ? 'Nada coincide'
+              : actual
+                ? 'Carpeta vacía'
+                : 'Todavía no has subido archivos'
+          "
           :text="
-            documentos.length
+            filtrando
               ? 'Prueba con otra búsqueda o filtro.'
               : 'Usa «Subir archivos» o arrástralos a la zona superior.'
           "
@@ -99,6 +127,36 @@
               </tr>
             </thead>
             <tbody>
+              <tr v-for="c in subcarpetas" :key="c.id">
+                <td>
+                  <div class="archivo">
+                    <i class="fas fa-folder tipo-icono"></i>
+                    <router-link :to="enlace(c.id)" class="truncate" @click.native="texto = ''">{{
+                      c.nombre
+                    }}</router-link>
+                  </div>
+                </td>
+                <td class="muted">Carpeta</td>
+                <td class="muted">{{ q ? ubicacion(padreDe(c)) : '' }}</td>
+                <td class="col-actions">
+                  <button
+                    class="btn btn-ghost btn-icon"
+                    title="Renombrar"
+                    aria-label="Renombrar"
+                    @click="renombrarCarpeta(c)"
+                  >
+                    <i class="fas fa-pen"></i>
+                  </button>
+                  <button
+                    class="btn btn-ghost btn-icon danger"
+                    title="Eliminar carpeta"
+                    aria-label="Eliminar carpeta"
+                    @click="eliminarCarpeta(c)"
+                  >
+                    <i class="far fa-trash-can"></i>
+                  </button>
+                </td>
+              </tr>
               <tr v-for="doc in filtrados" :key="doc.id">
                 <td>
                   <div class="archivo">
@@ -113,6 +171,7 @@
                     <a :href="url(doc)" target="_blank" rel="noopener noreferrer" class="truncate">
                       {{ doc.nombre }}
                     </a>
+                    <span v-if="q" class="muted lugar">{{ ubicacion(carpetaDe(doc)) }}</span>
                   </div>
                 </td>
                 <td class="muted">{{ etiquetaTipo(doc.tipo) }}</td>
@@ -120,6 +179,15 @@
                   {{ doc.fecha | moment('from') }}
                 </td>
                 <td class="col-actions">
+                  <button
+                    v-if="carpetas.length"
+                    class="btn btn-ghost btn-icon"
+                    title="Mover a otra carpeta"
+                    aria-label="Mover a otra carpeta"
+                    @click="mover(doc)"
+                  >
+                    <i class="far fa-folder-open"></i>
+                  </button>
                   <button
                     v-if="esImagen(doc.tipo)"
                     class="btn btn-ghost btn-icon"
@@ -164,6 +232,7 @@ import PageHeader from '@/components/ui/PageHeader.vue'
 import AppPanel from '@/components/ui/AppPanel.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import Loading from '@/components/Loading.vue'
+import { toast, confirmar, errorMsg, escaparHtml } from '@/utils/ui'
 
 // Debe coincidir con la lista del backend (routes/documents.js)
 const TIPOS = {
@@ -199,6 +268,8 @@ export default {
     return {
       ACCEPT: Object.keys(TIPOS).join(',') + ',.md,.csv,.json,.txt,.docx,.xlsx',
       cargando: true,
+      // Listado cargado: antes no se conoce la carpeta abierta y no se puede subir nada
+      listo: false,
       arrastrando: false,
       subiendo: false,
       cola: [],
@@ -218,18 +289,146 @@ export default {
     }
   },
   computed: {
-    ...mapState(['documentos', 'limites']),
+    ...mapState(['documentos', 'carpetas', 'limites']),
+    q() {
+      return this.texto.trim().toLowerCase()
+    },
+    filtrando() {
+      return !!(this.q || this.filtro)
+    },
+    porId() {
+      return Object.fromEntries(this.carpetas.map((c) => [c.id, c]))
+    },
+    // Carpeta abierta (?carpeta=id); null = raíz
+    actual() {
+      return this.porId[this.$route.query.carpeta] || null
+    },
+    ruta() {
+      return this.actual ? this.rutaDe(this.actual.id) : []
+    },
+    // Al buscar se recorren todas las carpetas; si no, solo la abierta
+    subcarpetas() {
+      if (this.filtro) return []
+      const abierta = this.actual ? this.actual.id : null
+      return this.carpetas
+        .filter((c) =>
+          this.q ? c.nombre.toLowerCase().includes(this.q) : this.padreDe(c) === abierta
+        )
+        .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { numeric: true }))
+    },
     filtrados() {
-      const q = this.texto.trim().toLowerCase()
+      const abierta = this.actual ? this.actual.id : null
       return this.documentos.filter((d) => {
-        if (q && !d.nombre.toLowerCase().includes(q)) return false
+        if (this.q ? !d.nombre.toLowerCase().includes(this.q) : this.carpetaDe(d) !== abierta) {
+          return false
+        }
         if (this.filtro === 'imagenes') return this.esImagen(d.tipo)
         if (this.filtro === 'documentos') return !this.esImagen(d.tipo)
         return true
       })
     },
   },
+  watch: {
+    // La búsqueda recorre todas las carpetas: se quita al abrir una
+    '$route.query.carpeta'() {
+      this.texto = ''
+    },
+  },
   methods: {
+    enlace(id) {
+      return { name: 'drive', query: id ? { carpeta: id } : {} }
+    },
+    // Lo que apunte a una carpeta que ya no existe se muestra en la raíz
+    carpetaDe(doc) {
+      return this.porId[doc.carpeta] ? doc.carpeta : null
+    },
+    padreDe(carpeta) {
+      return this.porId[carpeta.padre] ? carpeta.padre : null
+    },
+    rutaDe(id) {
+      const ruta = []
+      for (let c = this.porId[id]; c; c = this.porId[c.padre]) ruta.unshift(c)
+      return ruta
+    },
+    ubicacion(id) {
+      return ['Mis archivos', ...this.rutaDe(id).map((c) => c.nombre)].join(' / ')
+    },
+    // Ejecuta un cambio en el servidor y recarga el listado
+    async aplicar(peticion, exito, fallo) {
+      try {
+        await peticion()
+        toast.fire({ icon: 'success', title: exito })
+      } catch (error) {
+        toast.fire({ icon: 'error', title: errorMsg(error, fallo) })
+      }
+      await this.$store.dispatch('getDocumentos')
+    },
+    async pedirNombre(title, inputValue = '') {
+      const { value } = await Swal.fire({
+        title,
+        input: 'text',
+        inputValue,
+        inputLabel: 'Nombre de la carpeta',
+        inputAttributes: { maxlength: 80 },
+        inputValidator: (v) => (v.trim() ? undefined : 'Escribe un nombre'),
+        showCancelButton: true,
+        confirmButtonText: 'Guardar',
+        cancelButtonText: 'Cancelar',
+        reverseButtons: true,
+      })
+      return value && value.trim()
+    },
+    async crearCarpeta() {
+      const padre = this.actual ? this.actual.id : null
+      const nombre = await this.pedirNombre('Nueva carpeta')
+      if (!nombre) return
+      await this.aplicar(
+        () => api.post('/documents/folders', { nombre, padre }),
+        'Carpeta creada',
+        'No se pudo crear la carpeta'
+      )
+    },
+    async renombrarCarpeta(c) {
+      const nombre = await this.pedirNombre('Renombrar carpeta', c.nombre)
+      if (!nombre || nombre === c.nombre) return
+      await this.aplicar(
+        () => api.patch(`/documents/folders/${c.id}`, { nombre }),
+        'Carpeta renombrada',
+        'No se pudo renombrar la carpeta'
+      )
+    },
+    async eliminarCarpeta(c) {
+      if (!(await confirmar(`¿Eliminar la carpeta «${c.nombre}»?`, 'Debe estar vacía.'))) return
+      await this.aplicar(
+        () => api.delete(`/documents/folders/${c.id}`),
+        'Carpeta eliminada',
+        'No se pudo eliminar la carpeta'
+      )
+    },
+    async mover(doc) {
+      const origen = this.carpetaDe(doc) || ''
+      const destinos = [null, ...this.carpetas.map((c) => c.id)]
+        .map((id) => [id || '', this.ubicacion(id)])
+        .sort((a, b) => a[1].localeCompare(b[1], 'es', { numeric: true }))
+        .map(([id, lugar]) => [id, escaparHtml(lugar)])
+      const { isConfirmed, value } = await Swal.fire({
+        title: 'Mover archivo',
+        input: 'select',
+        inputLabel: doc.nombre,
+        inputOptions: new Map(destinos),
+        inputValue: origen,
+        showCancelButton: true,
+        confirmButtonText: 'Mover',
+        cancelButtonText: 'Cancelar',
+        reverseButtons: true,
+      })
+      if (!isConfirmed || value === origen) return
+      await this.aplicar(
+        () => api.patch(`/documents/${doc.id}`, { carpeta: value || null }),
+        'Archivo movido',
+        'No se pudo mover el archivo'
+      )
+    },
     url(doc) {
       return fileUrl(doc.url)
     },
@@ -275,6 +474,10 @@ export default {
     },
     // Valida en el cliente y sube en cuanto se añaden
     encolar(files) {
+      if (!this.listo) {
+        toast.fire({ icon: 'info', title: 'Espera a que cargue el listado' })
+        return
+      }
       const maxBytes = this.limites.documentoMB * 1024 * 1024
       for (const file of files) {
         const tipo = this.tipoDe(file)
@@ -285,6 +488,8 @@ export default {
           id: ++siguienteId,
           file,
           tipo,
+          // Destino fijado al añadirlo, aunque después se abra otra carpeta
+          carpeta: this.actual ? this.actual.id : '',
           progreso: 0,
           estado: error ? 'error' : 'pendiente',
           error,
@@ -302,6 +507,7 @@ export default {
         try {
           const formData = new FormData()
           formData.append('file', new File([item.file], item.file.name, { type: item.tipo }))
+          formData.append('carpeta', item.carpeta)
           await api.post('/documents/upload', formData, {
             onUploadProgress: (e) => {
               if (e.total) item.progreso = Math.round((e.loaded / e.total) * 100)
@@ -333,7 +539,7 @@ export default {
       Swal.fire({
         imageUrl: this.url(doc),
         imageAlt: doc.nombre,
-        title: doc.nombre,
+        titleText: doc.nombre,
         width: 720,
         showCloseButton: true,
         showConfirmButton: false,
@@ -355,13 +561,29 @@ export default {
   },
   async created() {
     this.$store.dispatch('getLimites')
-    await this.$store.dispatch('getDocumentos')
+    this.listo = await this.$store.dispatch('getDocumentos')
     this.cargando = false
   },
 }
 </script>
 
 <style scoped>
+.ruta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-3);
+  font-size: var(--fs-sm);
+}
+.ruta i {
+  font-size: 10px;
+  color: var(--text-3);
+}
+.lugar {
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
 .dropzone {
   display: flex;
   flex-direction: column;

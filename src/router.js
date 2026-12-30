@@ -103,6 +103,12 @@ const router = new Router({
       meta: { title: 'Presupuestos', requiresAuth: true, requiresAdmin: true },
     },
     {
+      path: '/agenda',
+      name: 'agenda',
+      component: () => import(/* webpackChunkName: "agenda" */ './views/Agenda.vue'),
+      meta: { title: 'Agenda', requiresAuth: true, requiresAdmin: true },
+    },
+    {
       path: '/drive',
       name: 'drive',
       component: () => import(/* webpackChunkName: "drive" */ './views/Drive/Drive.vue'),
