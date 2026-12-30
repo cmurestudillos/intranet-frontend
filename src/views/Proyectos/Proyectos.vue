@@ -9,6 +9,10 @@
           <span v-if="ultimaSync"> · último cambio {{ ultimaSync | moment('from') }}</span>
         </p>
       </div>
+      <button class="btn btn-secondary" :disabled="sincronizando || !sync" @click="sincronizar">
+        <i class="fas fa-rotate" :class="{ 'fa-spin': sincronizando }"></i>
+        {{ sincronizando ? 'Sincronizando…' : 'Sincronizar' }}
+      </button>
       <div class="pr-search">
         <i class="fas fa-search"></i>
         <input
@@ -84,7 +88,7 @@
             :texto="
               proyectos.length
                 ? 'Ningún proyecto coincide con los filtros.'
-                : 'No hay proyectos. Ejecuta «pnpm sync:obsidian» en el backend.'
+                : 'No hay proyectos. Pulsa «Sincronizar» para importar el vault.'
             "
             :tipo="'info'"
           />
@@ -153,6 +157,8 @@ import { mapState } from 'vuex'
 import api from '@/api'
 import Loading from '@/components/Loading.vue'
 import Mensaje from '@/components/Mensaje.vue'
+import { toast, errorMsg } from '@/utils/ui'
+import { leerVault } from '@/utils/vault'
 
 const ESTADOS = [
   { value: 'activo', text: 'Activo' },
@@ -175,6 +181,8 @@ export default {
       timer: null,
       estado: '',
       area: '',
+      sync: null,
+      sincronizando: false,
       orden: 'actualizacion',
       ordenes: [
         { value: 'actualizacion', text: 'Actualización reciente' },
@@ -262,6 +270,49 @@ export default {
         this.buscando = false
       }
     },
+    // Si el servidor no puede leer el vault (Vercel), las notas las lee y envía el navegador
+    async sincronizar() {
+      this.sincronizando = true
+      try {
+        let body
+        if (!this.sync.servidor) {
+          const files = await leerVault()
+          if (!files) return
+          body = JSON.stringify({ files })
+          if (new Blob([body]).size > this.sync.maxMB * 1024 * 1024) {
+            throw new Error(`El vault supera los ${this.sync.maxMB} MB que admite el servidor.`)
+          }
+        }
+        const { data } = await api.post('/notes/sync', body, {
+          headers: { 'Content-Type': 'application/json' },
+        })
+        const { creadas, modificadas, eliminadas } = data.stats
+        await Promise.all([
+          this.$store.dispatch('getProyectos', { force: true }),
+          this.cargarActividad(),
+        ])
+        toast.fire({
+          icon: 'success',
+          title:
+            creadas + modificadas + eliminadas
+              ? `Notas: ${creadas} nuevas, ${modificadas} modificadas, ${eliminadas} eliminadas`
+              : 'Ya estaba todo actualizado',
+        })
+      } catch (error) {
+        const fallback = error.isAxiosError ? 'No se pudo sincronizar el vault' : error.message
+        toast.fire({ icon: 'error', title: errorMsg(error, fallback), timer: 6000 })
+      } finally {
+        this.sincronizando = false
+      }
+    },
+    async cargarSync() {
+      try {
+        const { data } = await api.get('/notes/sync')
+        this.sync = data
+      } catch (error) {
+        console.error('Error al consultar la sincronización:', error.message)
+      }
+    },
     async cargarActividad() {
       try {
         const { data } = await api.get('/notes/activity', { params: { limit: 15 } })
@@ -276,6 +327,7 @@ export default {
     await Promise.all([
       this.$store.dispatch('getProyectos', { force: true }),
       this.cargarActividad(),
+      this.cargarSync(),
     ])
     this.cargando = false
   },

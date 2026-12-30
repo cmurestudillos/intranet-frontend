@@ -78,8 +78,9 @@ src/
 │   │   ├── ListadoTareas.vue # Items con drag&drop (vuedraggable)
 │   │   ├── Agregar.vue    # Formulario nueva tarea
 │   │   └── Editar.vue     # Formulario editar tarea
+│   ├── Agenda.vue         # Contactos de agenda-backend (solo admin)
 │   └── Drive/
-│       ├── Drive.vue      # Tabs listado/subida
+│       ├── Drive.vue      # Subida, carpetas y listado
 │       ├── ListadoArchivos.vue
 │       ├── Tarjeta.vue    # Card por documento con preview
 │       └── CargaArchivos.vue

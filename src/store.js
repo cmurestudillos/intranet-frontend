@@ -14,6 +14,7 @@ export default new Vuex.Store({
     tareasCompletadas: [],
     tarea: { nombre: '', horas: 0, prioridad: '', id: '', uid: '' },
     documentos: [],
+    carpetas: [],
     graficoPendientes: [],
     graficoCompletadas: [],
     // Proyectos del vault de Obsidian (solo admin)
@@ -47,8 +48,10 @@ export default new Vuex.Store({
     setGraficoCompletadas(state, data) {
       state.graficoCompletadas = data
     },
-    setDocumentos(state, documentos) {
-      state.documentos = documentos
+    setDocumentos(state, { documents, folders }) {
+      state.documentos = documents
+      // Un backend anterior a las carpetas no envía `folders`
+      state.carpetas = folders || []
     },
     eliminarDocumento(state, id) {
       state.documentos = state.documentos.filter((d) => d.id !== id)
@@ -245,7 +248,7 @@ export default new Vuex.Store({
       commit('cargarFirebase', true)
       try {
         const { data } = await api.get('/documents')
-        commit('setDocumentos', data.documents)
+        commit('setDocumentos', data)
       } catch (error) {
         console.error('Error al obtener documentos:', error.message)
       } finally {
